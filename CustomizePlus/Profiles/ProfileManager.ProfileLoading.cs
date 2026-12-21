@@ -184,7 +184,7 @@ public partial class ProfileManager : IDisposable
             Enabled = obj["Enabled"]?.ToObject<bool>() ?? throw new ArgumentNullException("Enabled"),
             ModifiedDate = obj["ModifiedDate"]?.ToObject<DateTimeOffset>() ?? creationDate,
             IsWriteProtected = obj["IsWriteProtected"]?.ToObject<bool>() ?? false,
-            Templates = new List<Template>()
+            Templates = new List<ProfileTemplate>()
         };
         if (profile.ModifiedDate < creationDate)
             profile.ModifiedDate = creationDate;
@@ -219,13 +219,9 @@ public partial class ProfileManager : IDisposable
             if (template == null)
                 continue;
 
-            profile.Templates.Add(template);
-
             var templateEnabled = templateObjCast["Enabled"]?.ToObject<bool>() ?? true;
-            if (!templateEnabled)
-            {
-                profile.DisabledTemplates.Add(template.UniqueId);
-            }
+
+            profile.Templates.Add(new ProfileTemplate(template, templateEnabled));
         }
 
         return profile;

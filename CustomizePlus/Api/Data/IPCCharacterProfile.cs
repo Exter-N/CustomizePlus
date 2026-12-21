@@ -17,10 +17,10 @@ public class IPCCharacterProfile
 
         foreach (var template in profile.Templates)
         {
-            if (profile.DisabledTemplates.Contains(template.UniqueId))
+            if (!template.Enabled)
                 continue;
 
-            foreach (var kvPair in template.Bones) //not super optimal but whatever
+            foreach (var kvPair in template.Template.Bones) //not super optimal but whatever
             {
                 ipcProfile.Bones[kvPair.Key] = new IPCBoneTransform
                 {
@@ -48,7 +48,7 @@ public class IPCCharacterProfile
             ModifiedDate = DateTimeOffset.UtcNow,
             Enabled = true,
             UniqueId = Guid.NewGuid(),
-            Templates = new List<Template>(1),
+            Templates = new List<ProfileTemplate>(1),
             ProfileType = isTemporary ? Profiles.Enums.ProfileType.Temporary : Profiles.Enums.ProfileType.Normal
         };
 
@@ -77,7 +77,7 @@ public class IPCCharacterProfile
                     PropagateScale = kvPair.Value.PropagateScale
                 });
 
-        fullProfile.Templates.Add(template);
+        fullProfile.Templates.Add(new ProfileTemplate(template));
 
         return (fullProfile, template);
     }

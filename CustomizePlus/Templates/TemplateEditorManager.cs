@@ -99,7 +99,7 @@ public class TemplateEditorManager : IDisposable
 
         EditorProfile = new Profile()
         {
-            Templates = new List<Template>(),
+            Templates = new List<ProfileTemplate>(),
             Enabled = false,
             Name = "Template editor profile",
             ProfileType = ProfileType.Editor,
@@ -137,7 +137,7 @@ public class TemplateEditorManager : IDisposable
             ChangeEditorCharacterInternal(_gameObjectService.GetCurrentPlayerActorIdentifier().CreatePermanent()); //will set EditorProfile.Character
 
         EditorProfile.Templates.Clear(); //safeguard
-        EditorProfile.Templates.Add(CurrentlyEditedTemplate);
+        EditorProfile.Templates.Add(new ProfileTemplate(CurrentlyEditedTemplate));
         EditorProfile.Enabled = true;
         _history.Reset();
         _sessionBaseline = CaptureEditorState();

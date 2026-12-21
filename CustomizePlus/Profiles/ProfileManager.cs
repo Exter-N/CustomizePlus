@@ -285,15 +285,15 @@ public partial class ProfileManager : IDisposable
 
         SaveProfile(profile);
 
-        _event.Invoke(new ProfileChanged.Arguments(ProfileChanged.Type.RemovedTemplate, profile, template));
+        _event.Invoke(new ProfileChanged.Arguments(ProfileChanged.Type.RemovedTemplate, profile, template.Template));
     }
 
     public void AddTemplate(Profile profile, Template template)
     {
-        if (profile.Templates.Contains(template))
+        if (profile.Templates.Any(t => t.Template == template))
             return;
 
-        profile.Templates.Add(template);
+        profile.Templates.Add(new ProfileTemplate(template));
 
         SaveProfile(profile);
 
@@ -307,16 +307,16 @@ public partial class ProfileManager : IDisposable
         if (index >= profile.Templates.Count || index < 0)
             return;
 
-        if (profile.Templates[index] == newTemplate)
+        if (profile.Templates[index].Template == newTemplate)
             return;
 
         var oldTemplate = profile.Templates[index];
-        profile.Templates[index] = newTemplate;
+        profile.Templates[index] = oldTemplate with { Template = newTemplate };
 
         SaveProfile(profile);
 
-        _logger.Debug($"Changed template on profile {profile.UniqueId} from {oldTemplate.UniqueId} to {newTemplate.UniqueId}");
-        _event.Invoke(new ProfileChanged.Arguments(ProfileChanged.Type.ChangedTemplate, profile, (index, oldTemplate, newTemplate)));
+        _logger.Debug($"Changed template on profile {profile.UniqueId} from {oldTemplate.Template.UniqueId} to {newTemplate.UniqueId}");
+        _event.Invoke(new ProfileChanged.Arguments(ProfileChanged.Type.ChangedTemplate, profile, (index, oldTemplate.Template, newTemplate)));
     }
 
     public void MoveTemplate(Profile profile, int fromIndex, int toIndex)
@@ -336,59 +336,57 @@ public partial class ProfileManager : IDisposable
             return;
 
         var template = profile.Templates[index];
+        profile.Templates[index] = template with { Enabled = !template.Enabled };
 
-        var eventType = ProfileChanged.Type.DisabledTemplate;
-        if (!profile.DisabledTemplates.Add(template.UniqueId))
-        {
-            eventType = ProfileChanged.Type.EnabledTemplate;
-            profile.DisabledTemplates.Remove(template.UniqueId);
-        }
+        var eventType = template.Enabled ? ProfileChanged.Type.DisabledTemplate : ProfileChanged.Type.EnabledTemplate;
 
         SaveProfile(profile);
 
-        _logger.Debug($"Toggled template {template.UniqueId} on profile {profile.UniqueId}");
-        _event.Invoke(new ProfileChanged.Arguments(eventType, profile, template));
+        _logger.Debug($"Toggled template {template.Template.UniqueId} on profile {profile.UniqueId}");
+        _event.Invoke(new ProfileChanged.Arguments(eventType, profile, template.Template));
     }
 
     public bool EnableTemplate(Profile profile, Guid templateId)
     {
-        if (profile.Templates.All(t => t.UniqueId != templateId))
+        var iTemplate = profile.Templates.FindIndex(t => t.Template.UniqueId == templateId);
+        if (iTemplate < 0)
             return false;
 
-        var template = profile.Templates.Find(t => t.UniqueId == templateId);
-        if (template == null)
-            return false;
+        var template = profile.Templates[iTemplate];
 
-        if (!profile.DisabledTemplates.Remove(templateId))
+        if (template.Enabled)
         {
             // Template was already enabled.
             return true;
         }
 
+        profile.Templates[iTemplate] = template with { Enabled = true };
+
         SaveProfile(profile);
         _logger.Debug($"Enable template {templateId} on profile {profile.UniqueId}");
-        _event.Invoke(new ProfileChanged.Arguments(ProfileChanged.Type.EnabledTemplate, profile, template));
+        _event.Invoke(new ProfileChanged.Arguments(ProfileChanged.Type.EnabledTemplate, profile, template.Template));
         return true;
     }
 
     public bool DisableTemplate(Profile profile, Guid templateId)
     {
-        if (profile.Templates.All(t => t.UniqueId != templateId))
+        var iTemplate = profile.Templates.FindIndex(t => t.Template.UniqueId == templateId);
+        if (iTemplate < 0)
             return false;
 
-        var template = profile.Templates.Find(t => t.UniqueId == templateId);
-        if (template == null)
-            return false;
+        var template = profile.Templates[iTemplate];
 
-        if (!profile.DisabledTemplates.Add(templateId))
+        if (!template.Enabled)
         {
             // Template was already disabled.
             return true;
         }
 
+        profile.Templates[iTemplate] = template with { Enabled = false };
+
         SaveProfile(profile);
         _logger.Debug($"Disable template {templateId} on profile {profile.UniqueId}");
-        _event.Invoke(new ProfileChanged.Arguments(ProfileChanged.Type.DisabledTemplate, profile, template));
+        _event.Invoke(new ProfileChanged.Arguments(ProfileChanged.Type.DisabledTemplate, profile, template.Template));
         return true;
     }
 
@@ -581,10 +579,10 @@ public partial class ProfileManager : IDisposable
             yield break;
 
         foreach (var profile in Profiles.OrderByDescending(x => x.Priority))
-            if (profile.Templates.Contains(template))
+            if (profile.Templates.Any(t => t.Template == template))
                 yield return profile;
 
-        if (_templateEditorManager.EditorProfile.Templates.Contains(template))
+        if (_templateEditorManager.EditorProfile.Templates.Any(t => t.Template == template))
             yield return _templateEditorManager.EditorProfile;
     }
 
@@ -649,7 +647,7 @@ public partial class ProfileManager : IDisposable
         {
             for (var i = 0; i < profile.Templates.Count; ++i)
             {
-                if (profile.Templates[i] != template)
+                if (profile.Templates[i].Template != template)
                     continue;
 
                 profile.Templates.RemoveAt(i--);

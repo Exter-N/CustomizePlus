@@ -224,7 +224,7 @@ public partial class CustomizePlusIpc
         var list = new List<IPCTemplateStatusTuple>();
         foreach (var template in profile.Templates)
         {
-            var bones = template.Bones.Select(kvp => (
+            var bones = template.Template.Bones.Select(kvp => (
                 kvp.Key,
                 kvp.Value.Translation,
                 kvp.Value.Rotation,
@@ -237,10 +237,10 @@ public partial class CustomizePlusIpc
 
             list.Add(
                 new IPCTemplateStatusTuple(
-                template.UniqueId,
-                template.Name,
+                template.Template.UniqueId,
+                template.Template.Name,
                 bones,
-                !profile.DisabledTemplates.Contains(template.UniqueId)));
+                template.Enabled));
         }
 
 
@@ -442,7 +442,7 @@ public partial class CustomizePlusIpc
         if (profile == null) //safety check
             return;
 
-        if (!profile.Templates.Contains(template!))
+        if (!profile.Templates.Any(t => t.Template == template))
             return;
 
         ICharacter? localPlayerCharacter = (ICharacter?)_gameObjectService.GetDalamudGameObjectFromActor(actor);

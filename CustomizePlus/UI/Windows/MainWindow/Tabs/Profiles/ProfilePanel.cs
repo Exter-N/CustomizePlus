@@ -416,23 +416,23 @@ public class ProfilePanel : IPanel
             DrawDragDrop(Selection, idx);
 
             table.NextColumn();
-            var enabled = !Selection.DisabledTemplates.Contains(template.UniqueId);
+            var enabled = template.Enabled;
             if (Im.Checkbox("##EnableCheckbox"u8, ref enabled))
                 _manager.ToggleTemplate(Selection, idx);
             UiHelpers.DrawHoverTooltip("Whether this template is applied to the profile.");
 
             table.NextColumn();
 
-            _templateCombo.Draw(Selection, template, idx);
+            _templateCombo.Draw(Selection, template.Template, idx);
 
             DrawDragDrop(Selection, idx);
 
             table.NextColumn();
 
-            var disabledCondition = _templateEditorManager.IsEditorActive || template.IsWriteProtected;
+            var disabledCondition = _templateEditorManager.IsEditorActive || template.Template.IsWriteProtected;
 
             if (UiHelpers.DrawIconButton(FontAwesomeIcon.Edit, new Vector2(Im.Style.FrameHeight), "Open this template in the template editor.", disabledCondition))
-                _templateEditorEvent.Invoke(new TemplateEditorEvent.Arguments(TemplateEditorEvent.Type.EditorEnableRequested, template));
+                _templateEditorEvent.Invoke(new TemplateEditorEvent.Arguments(TemplateEditorEvent.Type.EditorEnableRequested, template.Template));
 
             if (disabledCondition)
             {

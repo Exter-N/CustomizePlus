@@ -83,9 +83,9 @@ public class SupportLogBuilderService
             sb.Append($">   >   > **`Count:                  `** {profile.Templates.Count}\n");
             foreach (var template in profile.Templates)
             {
-                sb.Append($">   >   > **`{template.ToString(),-32}`**\n");
+                sb.Append($">   >   > **`{template.Template.ToString(),-32}`**\n");
 
-                if (profile.DisabledTemplates.Contains(template.UniqueId))
+                if (!template.Enabled)
                     sb.Append($">   >   >   >  **`Disabled`**\n");
             }
             sb.Append($">   > **`Armatures:`**\n");

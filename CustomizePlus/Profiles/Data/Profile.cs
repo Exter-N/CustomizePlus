@@ -3,7 +3,6 @@ using CustomizePlus.Core.Data;
 using CustomizePlus.Core.Extensions;
 using CustomizePlus.Core.Services;
 using CustomizePlus.Profiles.Enums;
-using CustomizePlus.Templates.Data;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Penumbra.GameData.Actors;
@@ -34,8 +33,7 @@ public sealed class Profile : ISavable, IFileSystemValue<Profile>
 
     public Guid UniqueId { get; set; } = Guid.NewGuid();
 
-    public List<Template> Templates { get; init; } = new();
-    public HashSet<Guid> DisabledTemplates { get; init; } = new();
+    public List<ProfileTemplate> Templates { get; init; } = new();
 
     public bool IsWriteProtected { get; internal set; }
 
@@ -86,11 +84,6 @@ public sealed class Profile : ISavable, IFileSystemValue<Profile>
         {
             Templates.Add(template);
         }
-
-        foreach (var disabledTemplate in original.DisabledTemplates)
-        {
-            DisabledTemplates.Add(disabledTemplate);
-        }
     }
 
     public override string ToString()
@@ -125,11 +118,7 @@ public sealed class Profile : ISavable, IFileSystemValue<Profile>
         var ret = new JArray();
         foreach (var template in Templates)
         {
-            ret.Add(new JObject()
-            {
-                ["TemplateId"] = template.UniqueId,
-                ["Enabled"] = !DisabledTemplates.Contains(template.UniqueId)
-            });
+            ret.Add(template.JsonSerialize());
         }
         return ret;
     }

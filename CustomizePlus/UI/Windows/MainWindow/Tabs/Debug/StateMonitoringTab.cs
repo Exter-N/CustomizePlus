@@ -211,7 +211,7 @@ public class StateMonitoringTab : ITab<MainTabType>
         {
             foreach (var template in profile.Templates)
             {
-                DrawSingleTemplate($"profile-{profile.UniqueId}", template, profile.DisabledTemplates.Contains(template.UniqueId) ? " [Disabled]" : null);
+                DrawSingleTemplate($"profile-{profile.UniqueId}", template.Template, template.Enabled ? null : " [Disabled]");
             }
         }
 

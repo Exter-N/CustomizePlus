@@ -17,7 +17,7 @@ internal static class V3ProfileToV4Converter
             ModifiedDate = DateTimeOffset.UtcNow,
             Enabled = v3Profile.Enabled,
             UniqueId = Guid.NewGuid(),
-            Templates = new List<Template>(1)
+            Templates = new List<ProfileTemplate>(1)
         };
 
         var template = new Template
@@ -33,7 +33,7 @@ internal static class V3ProfileToV4Converter
             template.Bones.Add(kvPair.Key,
                 new BoneTransform { Translation = kvPair.Value.Translation, Rotation = kvPair.Value.Rotation, Scaling = kvPair.Value.Scaling });
 
-        profile.Templates.Add(template);
+        profile.Templates.Add(new ProfileTemplate(template));
 
         return (profile, template);
     }

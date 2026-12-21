@@ -313,12 +313,12 @@ public unsafe class Armature
 
         foreach (var template in Profile.Templates)
         {
-            if (Profile.DisabledTemplates.Contains(template.UniqueId))
+            if (!template.Enabled)
                 continue;
 
-            foreach (var kvPair in template.Bones)
+            foreach (var kvPair in template.Template.Bones)
             {
-                BoneTemplateBinding[kvPair.Key] = template;
+                BoneTemplateBinding[kvPair.Key] = template.Template;
             }
         }
 

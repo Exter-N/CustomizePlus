@@ -177,8 +177,8 @@ public unsafe sealed class ArmatureManager : IDisposable
                 var activeProfile = _profileManager.GetEnabledProfilesByActor(actorIdentifier).FirstOrDefault();
                 Profile? oldProfile = armature.Profile;
                 bool profileChange = activeProfile != armature.Profile;
-                bool oldHadRoot = oldProfile.Templates.Any(x => x.Bones.ContainsKey("n_root"));
-                bool newHasRoot = activeProfile?.Templates.Any(x => x.Bones.ContainsKey("n_root")) ?? false;
+                bool oldHadRoot = oldProfile.Templates.Any(x => x.Template.Bones.ContainsKey("n_root"));
+                bool newHasRoot = activeProfile?.Templates.Any(x => x.Template.Bones.ContainsKey("n_root")) ?? false;
 
                 if (profileChange)
                 {
