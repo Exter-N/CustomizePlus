@@ -148,7 +148,7 @@ public sealed class Template : ISavable, IFileSystemValue<Template>
         if (template.ModifiedDate < creationDate)
             template.ModifiedDate = creationDate;
 
-        ReadFileSystemPath(obj, template.Path);
+        obj.ExtractFileSystemPath(template.Path);
 
         return template;
     }
@@ -169,7 +169,7 @@ public sealed class Template : ISavable, IFileSystemValue<Template>
             Formatting = Formatting.Indented,
         };
         var obj = JsonSerialize();
-        WriteFileSystemPath(obj);
+        obj.AddFileSystemPath(Path);
         obj.WriteTo(j);
     }
 
@@ -180,25 +180,4 @@ public sealed class Template : ISavable, IFileSystemValue<Template>
 
     string IFileSystemValue.Identifier
         => UniqueId.ToString();
-
-    private static void ReadFileSystemPath(JObject obj, DataPath path)
-    {
-        if (obj["FileSystemPath"] is not JObject pathObj)
-            return;
-
-        path.Folder = pathObj["Folder"]?.ToObject<string>() ?? string.Empty;
-        path.SortName = pathObj["SortName"]?.ToObject<string>();
-    }
-
-    private void WriteFileSystemPath(JObject obj)
-    {
-        if (Path.IsDefault)
-            return;
-
-        obj["FileSystemPath"] = new JObject
-        {
-            ["Folder"] = Path.Folder,
-            ["SortName"] = Path.SortName,
-        };
-    }
 }

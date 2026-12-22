@@ -1,10 +1,10 @@
+using System.Text.Json;
 using CustomizePlus.Armatures.Data;
 using CustomizePlus.Core.Data;
 using CustomizePlus.Core.Extensions;
+using CustomizePlus.Core.Helpers;
 using CustomizePlus.Core.Services;
 using CustomizePlus.Profiles.Enums;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Penumbra.GameData.Actors;
 
 namespace CustomizePlus.Profiles.Data;
@@ -93,44 +93,44 @@ public sealed class Profile : ISavable, IFileSystemValue<Profile>
 
     #region Serialization
 
-    public JObject JsonSerialize()
+    public void WriteJson(Utf8JsonWriter j)
     {
-        var ret = new JObject()
-        {
-            ["Version"] = Version,
-            ["UniqueId"] = UniqueId,
-            ["CreationDate"] = CreationDate,
-            ["ModifiedDate"] = ModifiedDate,
-            ["Characters"] = SerializeCharacters(),
-            ["Name"] = Name,
-            ["Enabled"] = Enabled,
-            ["IsWriteProtected"] = IsWriteProtected,
-            ["Priority"] = Priority,
-            ["Source"] = (int)Source,
-            ["Templates"] = SerializeTemplates()
-        };
-
-        return ret;
+        j.WriteStartObject();
+        j.WriteNumber("Version"u8, Version);
+        j.WriteString("UniqueId"u8, UniqueId);
+        j.WriteString("CreationDate"u8, CreationDate);
+        j.WriteString("ModifiedDate"u8, ModifiedDate);
+        WriteCharactersJson(j);
+        j.WriteString("Name"u8, Name);
+        j.WriteBoolean("Enabled"u8, Enabled);
+        j.WriteBoolean("IsWriteProtected"u8, IsWriteProtected);
+        j.WriteNumber("Priority"u8, Priority);
+        j.WriteNumber("Source"u8, (int)Source);
+        WriteTemplatesJson(j);
+        j.WriteFileSystemPath(Path);
+        j.WriteEndObject();
     }
 
-    private JArray SerializeTemplates()
+    private void WriteTemplatesJson(Utf8JsonWriter j)
     {
-        var ret = new JArray();
+        j.WriteStartArray("Templates"u8);
         foreach (var template in Templates)
         {
-            ret.Add(template.JsonSerialize());
+            template.WriteJson(j);
         }
-        return ret;
+        j.WriteEndArray();
     }
 
-    private JArray SerializeCharacters()
+    private void WriteCharactersJson(Utf8JsonWriter j)
     {
-        var ret = new JArray();
+        j.WriteStartArray("Characters"u8);
         foreach (var character in Characters)
         {
-            ret.Add(character.ToJson());
+            j.WriteStartObject();
+            j.WriteJsonProperties(character);
+            j.WriteEndObject();
         }
-        return ret;
+        j.WriteEndArray();
     }
 
     #endregion
@@ -148,15 +148,8 @@ public sealed class Profile : ISavable, IFileSystemValue<Profile>
         if (IsTemporary)
             return;
 
-        //todo: replace with Utf8JsonWriter
-        using var writer = new StreamWriter(stream, null, -1, true); //stream should be left open as per luna docs
-        using var j = new JsonTextWriter(writer)
-        {
-            Formatting = Formatting.Indented,
-        };
-        var obj = JsonSerialize();
-        WriteFileSystemPath(obj);
-        obj.WriteTo(j);
+        using var j = new Utf8JsonWriter(stream, JsonFunctions.WriterOptions);
+        WriteJson(j);
     }
 
     public string LogName(string fileName)
@@ -166,25 +159,4 @@ public sealed class Profile : ISavable, IFileSystemValue<Profile>
 
     public string Identifier
         => UniqueId.ToString();
-
-    internal static void ReadFileSystemPath(JObject obj, DataPath path)
-    {
-        if (obj["FileSystemPath"] is not JObject pathObj)
-            return;
-
-        path.Folder = pathObj["Folder"]?.ToObject<string>() ?? string.Empty;
-        path.SortName = pathObj["SortName"]?.ToObject<string>();
-    }
-
-    private void WriteFileSystemPath(JObject obj)
-    {
-        if (Path.IsDefault)
-            return;
-
-        obj["FileSystemPath"] = new JObject
-        {
-            ["Folder"] = Path.Folder,
-            ["SortName"] = Path.SortName,
-        };
-    }
 }

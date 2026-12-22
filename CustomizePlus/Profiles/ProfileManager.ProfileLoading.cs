@@ -1,10 +1,11 @@
+using System.Text.Json;
 using CustomizePlus.Core.Data;
+using CustomizePlus.Core.Extensions;
 using CustomizePlus.Profiles.Data;
 using CustomizePlus.Profiles.Events;
 using CustomizePlus.Templates.Data;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Interface.ImGuiNotification;
-using Newtonsoft.Json.Linq;
 using Penumbra.GameData.Actors;
 using Penumbra.GameData.Structs;
 using Penumbra.String;
@@ -34,9 +35,13 @@ public partial class ProfileManager : IDisposable
 
             try
             {
-                var text = File.ReadAllText(filename);
-                var data = JObject.Parse(text);
-                var profile = LoadIndividualProfile(data);
+                var bytes = JsonFunctions.ReadUtf8Bytes(filename, out _);
+                var reader = new Utf8JsonReader(bytes.Span, JsonFunctions.ReaderOptions);
+                if (!reader.Read())
+                    throw new Exception("Premature end of file");
+                if (reader.TokenType is not JsonTokenType.StartObject)
+                    throw new Exception("Expected the root element to be a JSON object");
+                var profile = LoadIndividualProfile(ref reader);
                 if (profile.UniqueId.ToString() != Path.GetFileNameWithoutExtension(filename))
                     invalidNames.Add((profile, filename));
                 if (Profiles.Any(f => f.UniqueId == profile.UniqueId))
@@ -75,27 +80,62 @@ public partial class ProfileManager : IDisposable
         _event.Invoke(new ProfileChanged.Arguments(ProfileChanged.Type.ReloadedAll, null, null));
     }
 
-    private Profile LoadIndividualProfile(JObject obj)
+    private Profile LoadIndividualProfile(ref Utf8JsonReader reader)
     {
-        var version = obj["Version"]?.ToObject<int>() ?? 0;
+        var obj = reader.CreateObjectLimit();
+        reader.TryPeekNumberProperty("Version"u8, out var version);
         return version switch
         {
             //Ignore everything below v4
-            4 => LoadV4(obj),
-            5 or 6 => LoadV6(obj),
-            7 => LoadV7(obj),
+            4 => LoadV4(ref reader, obj),
+            5 or 6 => LoadV6(ref reader, obj),
+            7 => LoadV7(ref reader, obj),
             _ => throw new Exception("The profile to be loaded has no valid Version."),
         };
     }
 
-    private Profile LoadV4(JObject obj)
+    private Profile LoadV4(ref Utf8JsonReader reader, Utf8JsonObjectLimit obj)
     {
-        var profile = LoadProfileV4V5(obj);
+        var profile = new Profile();
+        var state = new ProfileV4V5ParseState();
+        string? characterName = null;
+        var upgraded = false;
 
-        var characterName = obj["CharacterName"]?.ToObject<string>()?.Trim() ?? throw new ArgumentNullException("CharacterName");
+        while (obj.Read(ref reader))
+        {
+            if (reader.TokenType is not JsonTokenType.PropertyName)
+                continue;
 
+            if (reader.CheckProperty("CharacterName"u8))
+            {
+                characterName = reader.GetString()?.Trim() ??
+                                throw new ArgumentNullException("CharacterName");
+                upgraded = ProcessV4CharacterName(profile, characterName);
+                continue;
+            }
+
+            if (ProcessProfileV4V5Property(profile, ref reader, ref state))
+                continue;
+
+            reader.Skip();
+        }
+
+        state.Finish(profile);
+        if (characterName is null)
+            throw new ArgumentNullException("CharacterName");
+
+        if (upgraded) {
+            _logger.Debug($"Upgraded profile \"{profile.Name}\" to V5: {characterName} -> {profile.Characters[0]}. Save queued.");
+            _saveService.QueueSave(profile);
+        }
+
+        return profile;
+    }
+
+    private bool ProcessV4CharacterName(Profile profile, string? characterName)
+    {
         if (string.IsNullOrWhiteSpace(characterName))
-            return profile;
+            return false;
 
         var nameWordsCnt = characterName.Split(' ').Length;
 
@@ -122,42 +162,117 @@ public partial class ProfileManager : IDisposable
             _messageService.NotificationMessage($"Unable to detect character type for profile \"{profile.Name}\", please set character for this profile manually.", Dalamud.Interface.ImGuiNotification.NotificationType.Error);
         }
 
-        if (profile.Characters.Count > 0)
+        return profile.Characters.Count > 0;
+    }
+
+    #region Profile V7 deserialization layer
+
+    private Profile LoadV7(ref Utf8JsonReader reader, Utf8JsonObjectLimit obj)
+    {
+        var profile = new Profile();
+        var state = new ProfileV7ParseState();
+
+        while (obj.Read(ref reader))
         {
-            _logger.Debug($"Upgraded profile \"{profile.Name}\" to V5: {characterName} -> {profile.Characters[0]}. Save queued.");
-            _saveService.QueueSave(profile);
+            if (reader.TokenType is not JsonTokenType.PropertyName)
+                continue;
+
+            if (ProcessProfileV7Property(profile, ref reader, ref state))
+                continue;
+
+            reader.Skip();
         }
 
-        return profile;
-    }
-
-    private Profile LoadV7(JObject obj)
-    {
-        var profile = LoadV6(obj);
-
-        profile.Source = obj["Source"]?.ToObject<DataSource>() ?? throw new ArgumentNullException("Source");
+        state.Finish(profile);
 
         return profile;
     }
 
-    private Profile LoadV6(JObject obj)
+    private bool ProcessProfileV7Property(Profile profile, ref Utf8JsonReader reader, ref ProfileV7ParseState state)
     {
-        var profile = LoadProfileV4V5(obj);
-
-        profile.Priority = obj["Priority"]?.ToObject<int>() ?? throw new ArgumentNullException("Priority");
-
-        if (obj["Characters"] is not JArray characterArray)
-            return profile;
-
-        foreach (var characterObj in characterArray)
+        if (reader.CheckProperty("Source"u8))
         {
-            if (characterObj is not JObject characterObjCast)
+            state.FoundSource = true;
+            profile.Source = (DataSource)reader.GetInt32();
+            return true;
+        }
+
+        return ProcessProfileV6Property(profile, ref reader, ref state.Previous);
+    }
+
+    private ref struct ProfileV7ParseState
+    {
+        public ProfileV6ParseState Previous;
+        public bool FoundSource;
+
+        public void Finish(Profile profile)
+        {
+            Previous.Finish(profile);
+
+            if (!FoundSource)
+                throw new ArgumentNullException("Source");
+        }
+    }
+
+    #endregion
+
+    #region Profile V6 deserialization layer
+
+    private Profile LoadV6(ref Utf8JsonReader reader, Utf8JsonObjectLimit obj)
+    {
+        var profile = new Profile();
+        var state = new ProfileV6ParseState();
+
+        while (obj.Read(ref reader))
+        {
+            if (reader.TokenType is not JsonTokenType.PropertyName)
+                continue;
+
+            if (ProcessProfileV6Property(profile, ref reader, ref state))
+                continue;
+
+            reader.Skip();
+        }
+
+        state.Finish(profile);
+
+        return profile;
+    }
+
+    private bool ProcessProfileV6Property(Profile profile, ref Utf8JsonReader reader, ref ProfileV6ParseState state)
+    {
+        if (reader.CheckProperty("Priority"u8))
+        {
+            state.FoundPriority = true;
+            profile.Priority = reader.GetInt32();
+            return true;
+        }
+
+        if (reader.CheckProperty("Characters"u8))
+        {
+            if (reader.TokenType is not JsonTokenType.StartArray)
+                reader.Skip();
+            ReadProfileCharacters(profile, ref reader);
+            return true;
+        }
+
+        return ProcessProfileV4V5Property(profile, ref reader, ref state.Previous);
+    }
+
+    private void ReadProfileCharacters(Profile profile, ref Utf8JsonReader reader)
+    {
+        var obj = reader.CreateObjectLimit();
+        while (obj.Read(ref reader))
+        {
+            if (reader.TokenType is not JsonTokenType.StartObject)
             {
                 //todo: warning
+
+                reader.Skip();
                 continue;
             }
 
-            var character = _actorManager.FromJson(characterObjCast);
+            var character = _actorManager.FromJson(JsonElement.ParseValue(ref reader));
 
             if (!character.IsValid)
             {
@@ -167,63 +282,174 @@ public partial class ProfileManager : IDisposable
 
             profile.Characters.Add(character);
         }
-
-        return profile;
     }
+
+    private ref struct ProfileV6ParseState
+    {
+        public ProfileV4V5ParseState Previous;
+        public bool FoundPriority;
+
+        public void Finish(Profile profile)
+        {
+            Previous.Finish(profile);
+
+            if (!FoundPriority)
+                throw new ArgumentNullException("Priority");
+        }
+    }
+
+    #endregion
+
+    #region Profile V4/V5 deserialization layer
 
     //V4 and V5 are mostly the same, so common loading logic is here
-    private Profile LoadProfileV4V5(JObject obj)
+    private bool ProcessProfileV4V5Property(Profile profile, ref Utf8JsonReader reader, ref ProfileV4V5ParseState state)
     {
-        var creationDate = obj["CreationDate"]?.ToObject<DateTimeOffset>() ?? throw new ArgumentNullException("CreationDate");
-
-        var profile = new Profile()
+        if (reader.CheckProperty("CreationDate"u8))
         {
-            CreationDate = creationDate,
-            UniqueId = obj["UniqueId"]?.ToObject<Guid>() ?? throw new ArgumentNullException("UniqueId"),
-            Name = obj["Name"]?.ToObject<string>() ?? throw new ArgumentNullException("Name"),
-            Enabled = obj["Enabled"]?.ToObject<bool>() ?? throw new ArgumentNullException("Enabled"),
-            ModifiedDate = obj["ModifiedDate"]?.ToObject<DateTimeOffset>() ?? creationDate,
-            IsWriteProtected = obj["IsWriteProtected"]?.ToObject<bool>() ?? false,
-            Templates = new List<ProfileTemplate>()
-        };
-        if (profile.ModifiedDate < creationDate)
-            profile.ModifiedDate = creationDate;
-
-        Profile.ReadFileSystemPath(obj, profile.Path);
-
-        if (obj["Templates"] is not JArray templateArray)
-            return profile;
-
-        foreach (var templateObj in templateArray)
-        {
-            if (templateObj is not JObject templateObjCast)
-            {
-                CustomizePlus.Messager.NotificationMessage(
-                    $"Profile {profile.Name} contains an invalid template.",
-                    NotificationType.Warning);
-
-                continue;
-            }
-
-            var templateId = templateObjCast["TemplateId"]?.ToObject<Guid>();
-            if (templateId == null)
-            {
-                CustomizePlus.Messager.NotificationMessage(
-                    $"Profile {profile.Name} contains an invalid template.",
-                    NotificationType.Warning);
-
-                continue;
-            }
-
-            var template = _templateManager.GetTemplate((Guid)templateId);
-            if (template == null)
-                continue;
-
-            var templateEnabled = templateObjCast["Enabled"]?.ToObject<bool>() ?? true;
-
-            profile.Templates.Add(new ProfileTemplate(template, templateEnabled));
+            state.FoundCreationDate = true;
+            profile.CreationDate = reader.GetDateTimeOffset();
+            return true;
         }
 
-        return profile;
+        if (reader.CheckProperty("UniqueId"u8))
+        {
+            state.FoundUniqueId = true;
+            profile.UniqueId = reader.GetGuid();
+            return true;
+        }
+
+        if (reader.CheckProperty("Name"u8))
+        {
+            state.FoundName = true;
+            profile.Name = reader.GetString() ?? throw new ArgumentNullException("Name");
+            return true;
+        }
+
+        if (reader.CheckProperty("Enabled"u8))
+        {
+            state.FoundEnabled = true;
+            profile.Enabled = reader.GetBoolean();
+            return true;
+        }
+
+        if (reader.CheckProperty("ModifiedDate"u8))
+        {
+            // If this is explicitly null, for backwards compatibility with the Newtonsoft-based reader,
+            // just pretend it isn't there, so Finish will set ModifiedDate = CreationDate.
+            if (reader.TokenType is not JsonTokenType.Null)
+            {
+                state.FoundModifiedDate = true;
+                profile.ModifiedDate = reader.GetDateTimeOffset();
+            }
+
+            return true;
+        }
+
+        if (reader.CheckProperty("IsWriteProtected"u8))
+        {
+            if (reader.TokenType is not JsonTokenType.Null)
+                profile.IsWriteProtected = reader.GetBoolean();
+
+            return true;
+        }
+
+        if (reader.ReadFileSystemPath(profile.Path))
+            return true;
+
+        if (reader.CheckProperty("Templates"u8))
+        {
+            if (reader.TokenType is not JsonTokenType.StartArray)
+                reader.Skip();
+            ReadProfileTemplates(profile, ref reader);
+            return true;
+        }
+
+        return false;
     }
+
+    private void ReadProfileTemplates(Profile profile, ref Utf8JsonReader reader)
+    {
+        var obj = reader.CreateObjectLimit();
+        while (obj.Read(ref reader))
+        {
+            if (reader.TokenType is not JsonTokenType.StartObject)
+            {
+                CustomizePlus.Messager.NotificationMessage(
+                    $"Profile {profile.Name} contains an invalid template.",
+                    NotificationType.Warning);
+
+                reader.Skip();
+                continue;
+            }
+
+            if (TryReadProfileTemplate(ref reader, out var profileTemplate))
+                profile.Templates.Add(profileTemplate);
+        }
+    }
+
+    private bool TryReadProfileTemplate(ref Utf8JsonReader reader, out ProfileTemplate profileTemplate)
+    {
+        Template? template = null;
+        var templateEnabled = true;
+
+        var obj = reader.CreateObjectLimit();
+        while (obj.Read(ref reader))
+        {
+            if (reader.TokenType is not JsonTokenType.PropertyName)
+                continue;
+
+            if (reader.CheckProperty("TemplateId"u8))
+            {
+                template = _templateManager.GetTemplate(reader.GetGuid());
+                continue;
+            }
+
+            if (reader.CheckProperty("Enabled"u8))
+            {
+                templateEnabled = reader.GetBoolean();
+                continue;
+            }
+            
+            reader.Skip();
+        }
+
+        if (template is null)
+        {
+            profileTemplate = default;
+            return false;
+        }
+        
+        profileTemplate = new ProfileTemplate(template, templateEnabled);
+        return true;
+    }
+
+    private ref struct ProfileV4V5ParseState
+    {
+        public bool FoundCreationDate;
+        public bool FoundUniqueId;
+        public bool FoundName;
+        public bool FoundEnabled;
+        public bool FoundModifiedDate;
+
+        public void Finish(Profile profile)
+        {
+            if (!FoundCreationDate)
+                throw new ArgumentNullException("CreationDate");
+
+            if (!FoundUniqueId)
+                throw new ArgumentNullException("UniqueId");
+
+            if (!FoundName)
+                throw new ArgumentNullException("Name");
+
+            if (!FoundEnabled)
+                throw new ArgumentNullException("Enabled");
+
+            if (!FoundModifiedDate || profile.ModifiedDate < profile.CreationDate)
+                profile.ModifiedDate = profile.CreationDate;
+        }
+    }
+
+    #endregion
 }

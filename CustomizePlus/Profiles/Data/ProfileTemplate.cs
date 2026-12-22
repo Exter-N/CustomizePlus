@@ -1,5 +1,5 @@
+using System.Text.Json;
 using CustomizePlus.Templates.Data;
-using Newtonsoft.Json.Linq;
 
 namespace CustomizePlus.Profiles.Data;
 
@@ -7,12 +7,13 @@ public readonly record struct ProfileTemplate(
     Template Template,
     bool Enabled = true)
 {
-    public JObject JsonSerialize()
-        => new JObject()
-        {
-            ["TemplateId"] = Template.UniqueId,
-            ["Enabled"] = Enabled,
-        };
+    public void WriteJson(Utf8JsonWriter j)
+    {
+        j.WriteStartObject();
+        j.WriteString("TemplateId"u8, Template.UniqueId);
+        j.WriteBoolean("Enabled"u8, Enabled);
+        j.WriteEndObject();
+    }
 
     //Loading is in ProfileManager
 }
