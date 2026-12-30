@@ -30,7 +30,9 @@ public sealed class ProfileChanged(LunaLogger log)
         ChangedDefaultProfile,
         ChangedDefaultLocalPlayerProfile,
         TemporaryProfileAdded,
-        TemporaryProfileDeleted
+        TemporaryProfileDeleted,
+        ChangedTemplateCondition,
+        ClearedTemplateCondition
     }
 
     public enum Priority
@@ -39,6 +41,7 @@ public sealed class ProfileChanged(LunaLogger log)
         TemplateFileSystemSelector = -1,
         ProfileFileSystem = 0,
         DesignHeader = 0,
+        ConditionDrawer = 0,
         ArmatureManager = 1,
         TemplateManager = 2,
         CustomizePlusLegacyIpc = 3

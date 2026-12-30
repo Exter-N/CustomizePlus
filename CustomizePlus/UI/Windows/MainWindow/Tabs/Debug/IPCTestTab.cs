@@ -7,6 +7,7 @@ using CustomizePlus.Profiles;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using ECommonsLite.EzIpcManager;
+using Lumina.Extensions;
 using Newtonsoft.Json;
 using Penumbra.GameData.Actors;
 using Penumbra.GameData.Interop;
@@ -200,7 +201,12 @@ public class IPCTestTab : ITab<MainTabType> //: IDisposable
             if (profile == null)
                 return;
 
-            _rememberedProfileJson = JsonConvert.SerializeObject(IPCCharacterProfile.FromFullProfile(profile), _ipcProfileSerializerSettings);
+            var model = actors.TryGetFirst(static actor => actor.Item2.IsRenderedByGame(), out var actor)
+                ? actor.Item2.Model
+                : default;
+
+            _rememberedProfileJson = JsonConvert.SerializeObject(IPCCharacterProfile.FromFullProfile(profile, model),
+                _ipcProfileSerializerSettings);
             _popupSystem.ShowPopup(PopupSystem.Messages.IPCProfileRemembered);
         }
 

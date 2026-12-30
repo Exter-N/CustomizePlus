@@ -29,7 +29,7 @@ public sealed class ProfileHeader : SplitButtonHeader, IDisposable
         _profileChanged = profileChanged;
         _config = config;
 
-        LeftButtons.AddButton(new ExportProfileButton(fileSystem, popupSystem), 100);
+        LeftButtons.AddButton(new ExportProfileButton(fileSystem, popupSystem, objects), 100);
 
         RightButtons.AddButton(incognito, 50);
         RightButtons.AddButton(new LockedButton(fileSystem, manager), 100);

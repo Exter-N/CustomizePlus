@@ -5,6 +5,7 @@ using CustomizePlus.Templates.Data;
 using Newtonsoft.Json;
 using System.IO.Compression;
 using System.Text;
+using Penumbra.GameData.Interop;
 
 namespace CustomizePlus.Core.Helpers;
 
@@ -24,13 +25,13 @@ public class BoneTransformData // literally not cooking
 //this is jank but I don't have time to rewrite it
 public static class Base64Helper
 {
-    public static string ExportProfileToBase64(Profile profile)
+    public static string ExportProfileToBase64(Profile profile, Model model)
     {
         // Does the same thing as ExportTemplateToBase64 but turns the profile into a template first via IPCCharacterProfile
         // same as is done over in the PCP Service functionality
         try
         {
-            var ipcProfile = IPCCharacterProfile.FromFullProfile(profile);
+            var ipcProfile = IPCCharacterProfile.FromFullProfile(profile, model);
             var template = new Template(ipcProfile);
 
             return ExportTemplateToBase64(template);

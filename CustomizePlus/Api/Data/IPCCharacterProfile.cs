@@ -1,6 +1,8 @@
-﻿using CustomizePlus.Core.Data;
+﻿using CustomizePlus.Armatures.Conditions;
+using CustomizePlus.Core.Data;
 using CustomizePlus.Profiles.Data;
 using CustomizePlus.Templates.Data;
+using Penumbra.GameData.Interop;
 
 namespace CustomizePlus.Api.Data;
 
@@ -11,14 +13,22 @@ public class IPCCharacterProfile
 {
     public Dictionary<string, IPCBoneTransform> Bones { get; init; } = new();
 
-    public static IPCCharacterProfile FromFullProfile(Profile profile)
+    public static unsafe IPCCharacterProfile FromFullProfile(Profile profile, Model model)
     {
         var ipcProfile = new IPCCharacterProfile();
 
-        foreach (var template in profile.Templates)
+        var character = model.IsCharacterBase ? model.AsCharacterBase : null;
+        foreach (var (i, template) in profile.Templates.Index())
         {
             if (!template.Enabled)
                 continue;
+
+            if (template.Condition is { } cond)
+            {
+                var conditionCtx = new ArmatureContext(profile, i, character, null, null);
+                if (!cond.Evaluate(in conditionCtx))
+                    continue;
+            }
 
             foreach (var kvPair in template.Template.Bones) //not super optimal but whatever
             {

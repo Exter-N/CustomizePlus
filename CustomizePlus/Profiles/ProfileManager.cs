@@ -1,3 +1,4 @@
+using CustomizePlus.Armatures.Conditions;
 using CustomizePlus.Armatures.Events;
 using CustomizePlus.Configuration.Data;
 using CustomizePlus.Core.Data;
@@ -390,6 +391,33 @@ public partial class ProfileManager : IDisposable
         return true;
     }
 
+    public void SetTemplateCondition(Profile profile, int index, ICondition<ArmatureContext>? condition,
+        bool force = false)
+    {
+        if (index >= profile.Templates.Count || index < 0)
+            return;
+
+        var template = profile.Templates[index];
+
+        if (force
+                ? (condition is null && template.Condition is null)
+                : (condition?.Equals(template.Condition) ?? template.Condition is null))
+        {
+            // Template already had the same condition (or lack thereof).
+            return;
+        }
+
+        profile.Templates[index] = template with { Condition = condition };
+
+        SaveProfile(profile);
+        _logger.Debug(
+            $"{(condition is null ? "Cleared" : "Changed")} condition for template {template.Template.UniqueId} on profile {profile.UniqueId}");
+        _event.Invoke(new ProfileChanged.Arguments(
+            condition is null
+                ? ProfileChanged.Type.ClearedTemplateCondition
+                : ProfileChanged.Type.ChangedTemplateCondition, profile, template.Template));
+    }
+
     public void SetDefaultProfile(Profile? profile)
     {
         if (profile == null)
@@ -756,6 +784,24 @@ public partial class ProfileManager : IDisposable
             var guid = Guid.NewGuid();
             if (Profiles.All(d => d.UniqueId != guid))
                 return guid;
+        }
+    }
+
+    public static IEnumerable<Model> EnumerateActorModels(ActorObjectManager actorObjectManager, Profile profile)
+    {
+        foreach (var armature in profile.Armatures)
+        {
+            if (!actorObjectManager.TryGetValue(armature.ActorIdentifier, out var actorData))
+                continue;
+
+            foreach (var actor in actorData.Objects)
+            {
+                var model = actor.Model;
+                if (!model.IsCharacterBase)
+                    continue;
+
+                yield return model;
+            }
         }
     }
 }

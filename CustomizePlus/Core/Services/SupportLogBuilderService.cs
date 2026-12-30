@@ -87,6 +87,8 @@ public class SupportLogBuilderService
 
                 if (!template.Enabled)
                     sb.Append($">   >   >   >  **`Disabled`**\n");
+                else if (template.Condition is not null)
+                    sb.Append($">   >   >   >  **`Conditional`**\n");
             }
             sb.Append($">   > **`Armatures:`**\n");
             sb.Append($">   >   > **`Count:                  `** {profile.Armatures.Count}\n");

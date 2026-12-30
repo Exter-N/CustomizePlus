@@ -12,6 +12,7 @@ using ECommonsLite.EzIpcManager;
 using Newtonsoft.Json;
 using Penumbra.GameData.Actors;
 using Penumbra.GameData.Enums;
+using Penumbra.GameData.Interop;
 using Penumbra.GameData.Structs;
 using Penumbra.String;
 
@@ -20,6 +21,12 @@ namespace CustomizePlus.Api;
 public partial class CustomizePlusIpc
 {
     private static JsonSerializerSettings _ipcProfileSerializerSettings = new JsonSerializerSettings { DefaultValueHandling = DefaultValueHandling.Ignore };
+
+    // HACK Those three fields are used to use a call to GetActiveProfileIdOnCharacter to provide
+    // condition evaluation context to an immediately subsequent call to GetByUniqueId, for sync purposes.
+    private DateTime _getProfileAutoCharacterLastFrameworkUpdateUtc;
+    private Guid _getProfileAutoCharacterProfileId;
+    private ushort _getProfileAutoCharacterGameObjectIndex = ushort.MaxValue;
 
     /// <summary>
     /// Triggered when changes in currently active profiles are detected. (like changing active profile or making any changes to it)
@@ -68,6 +75,30 @@ public partial class CustomizePlusIpc
     [EzIPC("Profile.GetByUniqueId")]
     private (int, string?) GetProfileByUniqueId(Guid uniqueId)
     {
+        var gameObjectIndex = ushort.MaxValue;
+        if (_getProfileAutoCharacterGameObjectIndex is not ushort.MaxValue)
+        {
+            if (_getProfileAutoCharacterProfileId == uniqueId &&
+                _getProfileAutoCharacterLastFrameworkUpdateUtc == _framework.LastUpdateUTC)
+                gameObjectIndex = _getProfileAutoCharacterGameObjectIndex;
+
+            _getProfileAutoCharacterGameObjectIndex = ushort.MaxValue;
+        }
+
+        return GetProfileByUniqueIdOnCharacter(uniqueId, gameObjectIndex);
+    }
+
+    /// <summary>
+    /// Get JSON copy of profile with specified unique id using the specified character for condition evaluation
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ushort.MaxValue"/> can be passed as the character index to evaluate conditions without a character,
+    /// but this will generally cause all conditional templates to be considered disabled, since all leaf conditions
+    /// evaluate to <c>false</c> without a character.
+    /// </remarks>
+    [EzIPC("Profile.GetByUniqueIdOnCharacter")]
+    private (int, string?) GetProfileByUniqueIdOnCharacter(Guid uniqueId, ushort gameObjectIndex)
+    {
         if (uniqueId == Guid.Empty)
             return ((int)ErrorCode.ProfileNotFound, null);
 
@@ -76,7 +107,18 @@ public partial class CustomizePlusIpc
         if (profile == null)
             return ((int)ErrorCode.ProfileNotFound, null);
 
-        var convertedProfile = IPCCharacterProfile.FromFullProfile(profile);
+        var model = default(Model);
+        if (gameObjectIndex is not ushort.MaxValue)
+        {
+            var actor = _gameObjectService.GetActorByObjectIndex(gameObjectIndex);
+
+            if (actor == null || !actor.Value.Valid || !actor.Value.IsCharacter)
+                return ((int)ErrorCode.InvalidCharacter, null);
+
+            model = actor.Value.Model;
+        }
+
+        var convertedProfile = IPCCharacterProfile.FromFullProfile(profile, model);
 
         if (convertedProfile == null)
         {
@@ -294,6 +336,10 @@ public partial class CustomizePlusIpc
 
         if (profile == null)
             return ((int)ErrorCode.ProfileNotFound, null);
+
+        _getProfileAutoCharacterLastFrameworkUpdateUtc = _framework.LastUpdateUTC;
+        _getProfileAutoCharacterProfileId = profile.UniqueId;
+        _getProfileAutoCharacterGameObjectIndex = gameObjectIndex;
 
         return ((int)ErrorCode.Success, profile.UniqueId);
     }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CustomizePlus.Armatures.Conditions;
 using CustomizePlus.Core.Data;
 using CustomizePlus.Core.Extensions;
 using CustomizePlus.Profiles.Data;
@@ -7,6 +8,7 @@ using CustomizePlus.Templates.Data;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Interface.ImGuiNotification;
 using Penumbra.GameData.Actors;
+using Penumbra.GameData.Interop;
 using Penumbra.GameData.Structs;
 using Penumbra.String;
 
@@ -383,15 +385,16 @@ public partial class ProfileManager : IDisposable
                 continue;
             }
 
-            if (TryReadProfileTemplate(ref reader, out var profileTemplate))
+            if (TryReadProfileTemplate(profile, ref reader, out var profileTemplate))
                 profile.Templates.Add(profileTemplate);
         }
     }
 
-    private bool TryReadProfileTemplate(ref Utf8JsonReader reader, out ProfileTemplate profileTemplate)
+    private bool TryReadProfileTemplate(Profile profile, ref Utf8JsonReader reader, out ProfileTemplate profileTemplate)
     {
         Template? template = null;
         var templateEnabled = true;
+        ICondition<ArmatureContext>? templateCondition = null;
 
         var obj = reader.CreateObjectLimit();
         while (obj.Read(ref reader))
@@ -410,6 +413,21 @@ public partial class ProfileManager : IDisposable
                 templateEnabled = reader.GetBoolean();
                 continue;
             }
+
+            if (reader.CheckProperty("Condition"u8))
+            {
+                if (reader.TokenType is JsonTokenType.Null)
+                    templateCondition = null;
+                else if (!ConditionParser.TryParse(ref reader, out templateCondition))
+                {
+                    CustomizePlus.Messager.NotificationMessage(
+                        $"Profile {profile.Name} contains an invalid template condition.",
+                        NotificationType.Warning);
+                    // Still parse the rest of the ProfileTemplate, but make it unconditional.
+                }
+
+                continue;
+            }
             
             reader.Skip();
         }
@@ -420,7 +438,7 @@ public partial class ProfileManager : IDisposable
             return false;
         }
         
-        profileTemplate = new ProfileTemplate(template, templateEnabled);
+        profileTemplate = new ProfileTemplate(template, templateEnabled, templateCondition);
         return true;
     }
 

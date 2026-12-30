@@ -5,6 +5,7 @@ using CustomizePlus.GameData.Services;
 using CustomizePlus.Profiles;
 using CustomizePlus.Templates.Events;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
 using ECommonsLite.EzIpcManager;
 using Penumbra.GameData.Actors;
 
@@ -20,6 +21,7 @@ namespace CustomizePlus.Api;
 public partial class CustomizePlusIpc : IDisposable
 {
     private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IFramework _framework;
     private readonly Logger _logger;
     private readonly HookingService _hookingService;
     private readonly ProfileManager _profileManager;
@@ -37,6 +39,7 @@ public partial class CustomizePlusIpc : IDisposable
 
     public CustomizePlusIpc(
         IDalamudPluginInterface pluginInterface,
+        IFramework framework,
         Logger logger,
         HookingService hookingService,
         ProfileManager profileManager,
@@ -47,6 +50,7 @@ public partial class CustomizePlusIpc : IDisposable
         TemplateChanged templateChangedEvent)
     {
         _pluginInterface = pluginInterface;
+        _framework = framework;
         _logger = logger;
         _hookingService = hookingService;
         _profileManager = profileManager;

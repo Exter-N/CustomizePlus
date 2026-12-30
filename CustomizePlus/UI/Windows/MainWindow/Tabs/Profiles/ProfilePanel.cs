@@ -200,20 +200,6 @@ public class ProfilePanel : IPanel
             "Profiles with a higher number here take precedence before profiles with a lower number.\nThat means if two or more profiles affect same character, profile with higher priority will be applied to that character."u8);
     }
 
-    private void ExportToClipboard()
-    {
-        try
-        {
-            Im.Clipboard.Set(Base64Helper.ExportProfileToBase64(Selection));
-            _popupSystem.ShowPopup(PopupSystem.Messages.ClipboardDataNotLongTerm);
-        }
-        catch (Exception ex)
-        {
-            _logger.Error($"Could not copy data from profile {Selection.UniqueId} to clipboard: {ex}");
-            _popupSystem.ShowPopup(PopupSystem.Messages.ActionError);
-        }
-    }
-
     private void DrawAddCharactersArea()
     {
         using (var style = Im.Style.Push(ImStyleDouble.ButtonTextAlign, new Vector2(0, 0.5f)))

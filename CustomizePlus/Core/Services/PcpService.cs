@@ -118,7 +118,7 @@ public class PcpService : IRequiredService
             return;
         }
 
-        var ipcProfile = IPCCharacterProfile.FromFullProfile(profile);
+        var ipcProfile = IPCCharacterProfile.FromFullProfile(profile, actor.Model);
         var template = new Template(ipcProfile);
 
         jObj["CustomizePlus"] = new JObject

@@ -1,5 +1,7 @@
-﻿using CustomizePlus.Core.Data;
+﻿using CustomizePlus.Armatures.Conditions;
+using CustomizePlus.Core.Data;
 using CustomizePlus.GameData.Extensions;
+using CustomizePlus.Profiles;
 using CustomizePlus.Profiles.Data;
 using CustomizePlus.Templates.Data;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
@@ -61,6 +63,11 @@ public unsafe class Armature
     /// The root bone of a partial skeleton may also be a regular bone in a different partial skeleton.
     /// </summary>
     private ModelBone[][] _partialSkeletons;
+
+    /// <summary>
+    /// State of the character that should trigger a rebind (to re-evaluate the conditions) on change.
+    /// </summary>
+    private ReactivityState _reactivityState;
 
     #region Bone Accessors -------------------------------------------------------------------------------
 
@@ -138,6 +145,8 @@ public unsafe class Armature
 
         _partialSkeletons = Array.Empty<ModelBone[]>();
 
+        _reactivityState = ReactivityState.Default;
+
         BoneTemplateBinding = new Dictionary<string, Template>();
 
         ActorIdentifier = actorIdentifier;
@@ -213,7 +222,7 @@ public unsafe class Armature
 
         _partialSkeletons = newPartials.Select(x => x.ToArray()).ToArray();
 
-        RebuildBoneTemplateBinding(); //todo: intentionally not calling ArmatureChanged.Type.Updated because this is pending rewrite
+        RebuildBoneTemplateBinding(cBase); //todo: intentionally not calling ArmatureChanged.Type.Updated because this is pending rewrite
 
         CustomizePlus.Logger.Debug($"Rebuilt {this}");
     }
@@ -307,20 +316,42 @@ public unsafe class Armature
         return newPartials;
     }
 
-    public void RebuildBoneTemplateBinding()
+    public void DetectChanges(CharacterBase* cBase)
+    {
+        if (!IsPendingProfileRebind && _reactivityState.CalculateHash(cBase) != _reactivityState.Hash)
+        {
+            IsPendingProfileRebind = true;
+
+            CustomizePlus.Logger.Debug(
+                $"Triggering profile rebind for armature {_localId} because of changes on the actor model");
+        }
+    }
+
+    public void RebuildBoneTemplateBinding(CharacterBase* cBase)
     {
         BoneTemplateBinding.Clear();
 
-        foreach (var template in Profile.Templates)
+        var reactivityState = ReactivityState.Default;
+        foreach (var (i, template) in Profile.Templates.Index())
         {
             if (!template.Enabled)
                 continue;
+
+            if (template.Condition is { } cond)
+            {
+                var conditionCtx = new ArmatureContext(Profile, i, cBase, &reactivityState, null);
+                if (!cond.Evaluate(in conditionCtx))
+                    continue;
+            }
 
             foreach (var kvPair in template.Template.Bones)
             {
                 BoneTemplateBinding[kvPair.Key] = template.Template;
             }
         }
+
+        reactivityState.Hash = reactivityState.CalculateHash(cBase);
+        _reactivityState = reactivityState;
 
         foreach (var bone in GetAllBones())
             bone.LinkToTemplate(BoneTemplateBinding.ContainsKey(bone.BoneName) ? BoneTemplateBinding[bone.BoneName] : null);

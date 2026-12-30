@@ -10,6 +10,7 @@ using CustomizePlus.Profiles.Data;
 using CustomizePlus.Profiles.Events;
 using CustomizePlus.Templates.Events;
 using Dalamud.Plugin.Services;
+using Lumina.Extensions;
 using Penumbra.GameData.Actors;
 using Penumbra.GameData.Enums;
 using Penumbra.GameData.Interop;
@@ -147,7 +148,8 @@ public unsafe sealed class ArmatureManager : IDisposable
 
             //warn: in cutscenes the game creates a copy of your character and object #0,
             //so we need to check if there is at least one object being rendered
-            if (obj.Value.Objects == null || obj.Value.Objects.Count == 0 || !obj.Value.Objects.Any(x => x.IsRenderedByGame()))
+            if (obj.Value.Objects == null || obj.Value.Objects.Count == 0 ||
+                !obj.Value.Objects.TryGetFirst(x => x.IsRenderedByGame(), out var firstActor))
                 continue;
 
             if (!Armatures.ContainsKey(actorIdentifier))
@@ -168,6 +170,8 @@ public unsafe sealed class ArmatureManager : IDisposable
             var armature = Armatures[actorIdentifier];
 
             armature.UpdateLastSeen(currentTime);
+            var characterBase = firstActor.Model.AsCharacterBase;
+            armature.DetectChanges(characterBase);
 
             if (armature.IsPendingProfileRebind)
             {
@@ -202,7 +206,7 @@ public unsafe sealed class ArmatureManager : IDisposable
                     activeProfile.Armatures.Add(armature);
                 }
 
-                armature.RebuildBoneTemplateBinding();
+                armature.RebuildBoneTemplateBinding(characterBase);
 
                 //warn: might be a bit of a performance hit on profiles with a lot of templates/bones
                 //warn: this must be done after RebuildBoneTemplateBinding or it will not work
@@ -492,6 +496,8 @@ public unsafe sealed class ArmatureManager : IDisposable
             type is not ProfileChanged.Type.DisabledTemplate &&
             type is not ProfileChanged.Type.MovedTemplate &&
             type is not ProfileChanged.Type.ChangedTemplate &&
+            type is not ProfileChanged.Type.ChangedTemplateCondition &&
+            type is not ProfileChanged.Type.ClearedTemplateCondition &&
             type is not ProfileChanged.Type.Toggled &&
             type is not ProfileChanged.Type.Deleted &&
             type is not ProfileChanged.Type.TemporaryProfileAdded &&
