@@ -1,18 +1,22 @@
 using CustomizePlus.Configuration.Data;
+using CustomizePlus.UI.Windows.MainWindow.Tabs.Profiles.Conditions;
 
 namespace CustomizePlus.UI.Windows.MainWindow.Tabs.Profiles;
 
 public class ProfilesTab : TwoPanelLayout, ITab<MainTabType>
 {
     private readonly PluginConfiguration _configuration;
+    private readonly ConditionEditPopup _conditionPopup;
 
     public ProfilesTab(
         ProfileFileSystemDrawer drawer,
         ProfilePanel panel,
         ProfileHeader header,
-        PluginConfiguration configuration)
+        PluginConfiguration configuration,
+        ConditionEditPopup conditionPopup)
     {
         _configuration = configuration;
+        _conditionPopup = conditionPopup;
 
         LeftHeader = drawer.Header;
         LeftFooter = drawer.Footer;
@@ -39,5 +43,9 @@ public class ProfilesTab : TwoPanelLayout, ITab<MainTabType>
         => _configuration.LunaUiConfiguration.ProfilesTabScale = new TwoPanelWidth(width, mode);
 
     public void DrawContent()
-        => Draw(_configuration.LunaUiConfiguration.ProfilesTabScale);
+    {
+        Draw(_configuration.LunaUiConfiguration.ProfilesTabScale);
+
+        _conditionPopup.Draw();
+    }
 }

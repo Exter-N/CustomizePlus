@@ -1,3 +1,4 @@
+using CustomizePlus.Armatures.Conditions;
 using CustomizePlus.Configuration.Data;
 using CustomizePlus.Core.Data;
 using CustomizePlus.Core.Helpers;
@@ -7,6 +8,7 @@ using CustomizePlus.Profiles.Data;
 using CustomizePlus.Templates;
 using CustomizePlus.Templates.Events;
 using CustomizePlus.UI.Windows.Controls;
+using CustomizePlus.UI.Windows.MainWindow.Tabs.Profiles.Conditions;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using Penumbra.GameData.Actors;
@@ -27,10 +29,14 @@ public class ProfilePanel : IPanel
     private readonly PopupSystem _popupSystem;
     private readonly Logger _logger;
     private readonly MultiProfilePanel _multiProfilePanel;
+    private readonly ConditionEditPopup _conditionPopup;
 
     private string? _newName;
     private int? _newPriority;
     private Profile? _changedProfile;
+
+    private (Profile? Profile, int TemplateIndex) _dragDropCondition;
+    private ICondition<ArmatureContext>? _copiedCondition;
 
     private Action? _endAction;
 
@@ -53,7 +59,8 @@ public class ProfilePanel : IPanel
         TemplateEditorEvent templateEditorEvent,
         PopupSystem popupSystem,
         Logger logger,
-        MultiProfilePanel multiProfilePanel)
+        MultiProfilePanel multiProfilePanel,
+        ConditionEditPopup conditionPopup)
     {
         _fileSystem = fileSystem;
         _manager = manager;
@@ -66,6 +73,7 @@ public class ProfilePanel : IPanel
         _popupSystem = popupSystem;
         _logger = logger;
         _multiProfilePanel = multiProfilePanel;
+        _conditionPopup = conditionPopup;
     }
 
     private Profile Selection
@@ -376,7 +384,8 @@ public class ProfilePanel : IPanel
 
         table.SetupColumn("##del"u8, TableColumnFlags.WidthFixed, Im.Style.FrameHeight);
         table.SetupColumn("##Index"u8, TableColumnFlags.WidthFixed, 30 * ImGuiHelpers.GlobalScale);
-        table.SetupColumn("##Enabled"u8, TableColumnFlags.WidthFixed, 30 * ImGuiHelpers.GlobalScale);
+        table.SetupColumn("##Enabled"u8, TableColumnFlags.WidthFixed,
+            (2 * Im.Style.FrameHeight) + Im.Style.ItemInnerSpacing.X);
 
         table.SetupColumn("Template"u8, TableColumnFlags.WidthFixed, 420 * ImGuiHelpers.GlobalScale);
 
@@ -406,6 +415,12 @@ public class ProfilePanel : IPanel
             if (Im.Checkbox("##EnableCheckbox"u8, ref enabled))
                 _manager.ToggleTemplate(Selection, idx);
             UiHelpers.DrawHoverTooltip("Whether this template is applied to the profile.");
+
+            Im.Line.SameInner();
+            if (ImEx.Icon.Button(LunaStyle.ConditionIcon, "Edit the conditions under which this template is applied."u8,
+                    textColor: template.Condition is not null ? LunaStyle.FavoriteColor : ColorParameter.Default))
+                _conditionPopup.Open(Selection, idx);
+            DrawConditionInteraction(Selection, idx);
 
             table.NextColumn();
 
@@ -470,6 +485,52 @@ public class ProfilePanel : IPanel
                     _dragIndex = index;
                 }
             }
+        }
+    }
+
+    private void DrawConditionInteraction(Profile profile, int templateIndex)
+    {
+        using (var menu = Im.Popup.BeginContextItem())
+        {
+            if (menu)
+            {
+                var condition = profile.Templates[templateIndex].Condition;
+                using (Im.Disabled(condition is null))
+                {
+                    if (Im.Menu.Item("Copy"u8))
+                        _copiedCondition = condition!.DeepCopy();
+                }
+
+                using (Im.Disabled(_copiedCondition is null))
+                {
+                    if (Im.Menu.Item("Paste"u8))
+                        _manager.SetTemplateCondition(profile, templateIndex, _copiedCondition!.DeepCopy());
+                }
+
+                using (Im.Disabled(condition is null))
+                {
+                    if (Im.Menu.Item("Clear"u8))
+                        _manager.SetTemplateCondition(profile, templateIndex, null);
+                }
+            }
+        }
+
+        using (var drag = Im.DragDrop.Source())
+        {
+            if (drag)
+            {
+                drag.SetPayload("Condition"u8);
+                _dragDropCondition = (profile, templateIndex);
+                Im.Text($"Dragging {profile.Templates[templateIndex].Template.Name}'s condition...");
+            }
+        }
+
+        if (_dragDropCondition.Profile is not null)
+        {
+            using var drag = Im.DragDrop.Target();
+            if (drag.IsDropping("Condition"u8))
+                _manager.SetTemplateCondition(profile, templateIndex,
+                    _dragDropCondition.Profile!.Templates[_dragDropCondition.TemplateIndex].Condition?.DeepCopy());
         }
     }
 }
